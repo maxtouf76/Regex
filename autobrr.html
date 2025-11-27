@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Autobrr Regex Builder (Portable)</title>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- Babel pour comprendre le JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- FontAwesome (pour remplacer Lucide React sans build) -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;700&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #e2e8f0; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        /* Glass effect */
+        .glass-panel { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // --- COMPONENTS ---
+
+        const Checkbox = ({ label, checked, onChange }) => (
+            <label className="flex items-center space-x-2 cursor-pointer select-none group">
+                <div className={`w-5 h-5 rounded border flex items-center justify-center transition-colors ${checked ? 'bg-blue-600 border-blue-600' : 'bg-slate-800 border-slate-600 group-hover:border-slate-500'}`}>
+                    {checked && <i className="fas fa-check text-xs text-white"></i>}
+                </div>
+                <input type="checkbox" className="hidden" checked={checked} onChange={onChange} />
+                <span className="text-sm text-slate-300 group-hover:text-white">{label}</span>
+            </label>
+        );
+
+        const TagSelect = ({ options, selected, onChange, title }) => {
+            const toggleOption = (opt) => {
+                if (selected.includes(opt)) {
+                    onChange(selected.filter(s => s !== opt));
+                } else {
+                    onChange([...selected, opt]);
+                }
+            };
+
+            return (
+                <div className="mb-4">
+                    <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">{title}</label>
+                    <div className="flex flex-wrap gap-2">
+                        {options.map(opt => (
+                            <button
+                                key={opt}
+                                onClick={() => toggleOption(opt)}
+                                className={`px-3 py-1 rounded-full text-xs font-medium transition-all border ${
+                                    selected.includes(opt)
+                                        ? 'bg-blue-600/20 border-blue-500 text-blue-200 shadow-[0_0_10px_rgba(59,130,246,0.3)]'
+                                        : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200'
+                                }`}
+                            >
+                                {opt}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
+
+        // --- MAIN APP ---
+
+        const App = () => {
+            // API Key management for portable version
+            const [apiKey, setApiKey] = useState(() => localStorage.getItem('gemini_api_key') || '');
+            const [showKeyInput, setShowKeyInput] = useState(false);
+
+            const saveApiKey = (key) => {
+                setApiKey(key);
+                localStorage.setItem('gemini_api_key', key);
+            };
+
+            // Config
+            const [category, setCategory] = useState('media');
+
+            // AI State
+            const [aiPrompt, setAiPrompt] = useState('');
+            const [isAiLoading, setIsAiLoading] = useState(false);
+            const [aiError, setAiError] = useState('');
+
+            // State Inputs
+            const [title, setTitle] = useState('');
+            const [season, setSeason] = useState('');
+            const [episode, setEpisode] = useState('');
+            const [year, setYear] = useState('');
+            
+            // Selections
+            const [resolutions, setResolutions] = useState([]);
+            const [sources, setSources] = useState([]);
+            const [languages, setLanguages] = useState([]);
+            const [codecs, setCodecs] = useState([]);
+            const [groups, setGroups] = useState('');
+
+            // Software Selections
+            const [platforms, setPlatforms] = useState([]);
+            const [architectures, setArchitectures] = useState([]);
+            const [softwareTypes, setSoftwareTypes] = useState([]);
+
+            // Options
+            const [useSmartSeparator, setUseSmartSeparator] = useState(false);
+            const [caseInsensitive, setCaseInsensitive] = useState(false);
+            const [strictStart, setStrictStart] = useState(false);
+            const [ignoreAccents, setIgnoreAccents] = useState(false); 
+            
+            // Outputs
+            const [generatedRegex, setGeneratedRegex] = useState('');
+            const [testString, setTestString] = useState('The.Man.From.Colorado.1948');
+            const [isMatch, setIsMatch] = useState(false);
+            const [copied, setCopied] = useState(false);
+
+            // Constants
+            const resOptions = ['2160p', '1080p', '720p', '480p'];
+            const sourceOptions = ['WEB-DL', 'WEB', 'WEBRip', 'Bluray', 'BluRay', 'BDRip', 'Remux', 'HDTV'];
+            const langOptions = ['MULTi', 'FRENCH', 'TRUEFRENCH', 'VOSTFR', 'SUBFRENCH', 'EN'];
+            const codecOptions = ['x264', 'x265', 'H.264', 'H264', 'H.265', 'H265', 'HEVC', 'AV1'];
+            const platformOptions = ['Win', 'Mac', 'Linux', 'Android'];
+            const archOptions = ['x64', 'x86', 'arm64'];
+            const swTypeOptions = ['Portable', 'Precracked', 'Précracké', 'Crack', 'Patch', 'ISO', 'Keygen'];
+
+            // Update test string
+            useEffect(() => {
+                if (category === 'software') {
+                    setTestString('Adobe Photoshop 2025 v26.0 [Win x64 Multi Precracked]');
+                } else {
+                    setTestString('The.Man.From.Colorado.1948');
+                }
+            }, [category]);
+
+            // --- GEMINI AI INTEGRATION ---
+            const handleAiGenerate = async () => {
+                if (!aiPrompt.trim()) return;
+                if (!apiKey) {
+                    setAiError("Veuillez d'abord entrer votre clé API Gemini (bouton clé en haut à droite).");
+                    return;
+                }
+                
+                setIsAiLoading(true);
+                setAiError('');
+
+                try {
+                    const systemPrompt = `
+                        You are an assistant for a BitTorrent Regex Builder app. 
+                        Your goal is to extract metadata from a user's text to fill a form.
+                        Extract fields into JSON: title, year, season, episode, resolutions (array), sources (array), languages (array), codecs (array), groups, category ('media' or 'software'), platforms, architectures, softwareTypes.
+                        Map values to standard Scene naming conventions.
+                    `;
+
+                    const response = await fetch(
+                        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                contents: [{ parts: [{ text: aiPrompt }] }],
+                                systemInstruction: { parts: [{ text: systemPrompt }] },
+                                generationConfig: {
+                                    responseMimeType: "application/json",
+                                    responseSchema: {
+                                        type: "OBJECT",
+                                        properties: {
+                                            title: { type: "STRING" },
+                                            year: { type: "STRING" },
+                                            season: { type: "STRING" },
+                                            episode: { type: "STRING" },
+                                            resolutions: { type: "ARRAY", items: { type: "STRING" } },
+                                            sources: { type: "ARRAY", items: { type: "STRING" } },
+                                            languages: { type: "ARRAY", items: { type: "STRING" } },
+                                            codecs: { type: "ARRAY", items: { type: "STRING" } },
+                                            groups: { type: "STRING" },
+                                            category: { type: "STRING", enum: ["media", "software"] },
+                                            platforms: { type: "ARRAY", items: { type: "STRING" } },
+                                            architectures: { type: "ARRAY", items: { type: "STRING" } },
+                                            softwareTypes: { type: "ARRAY", items: { type: "STRING" } }
+                                        }
+                                    }
+                                }
+                            })
+                        }
+                    );
+
+                    if (!response.ok) throw new Error('Erreur API Gemini (Vérifiez votre clé)');
+
+                    const data = await response.json();
+                    const result = JSON.parse(data.candidates[0].content.parts[0].text);
+
+                    if (result.category) setCategory(result.category);
+                    if (result.title) setTitle(result.title);
+                    setYear(result.year || '');
+                    setSeason(result.season || '');
+                    setEpisode(result.episode || '');
+                    setGroups(result.groups || '');
+                    
+                    if (result.resolutions) setResolutions(result.resolutions.filter(r => resOptions.includes(r)));
+                    if (result.sources) setSources(result.sources.filter(s => sourceOptions.includes(s)));
+                    if (result.languages) setLanguages(result.languages.filter(l => langOptions.includes(l)));
+                    if (result.codecs) setCodecs(result.codecs.filter(c => codecOptions.includes(c)));
+                    
+                    if (result.platforms) setPlatforms(result.platforms.filter(p => platformOptions.includes(p)));
+                    if (result.architectures) setArchitectures(result.architectures.filter(a => archOptions.includes(a)));
+                    if (result.softwareTypes) setSoftwareTypes(result.softwareTypes.filter(t => swTypeOptions.includes(t)));
+
+                    if (aiPrompt.includes('.') || aiPrompt.includes(' ')) {
+                        setTestString(aiPrompt);
+                    }
+
+                } catch (err) {
+                    console.error(err);
+                    setAiError(err.message || "Impossible d'analyser la demande.");
+                } finally {
+                    setIsAiLoading(false);
+                }
+            };
+
+            // --- REGEX LOGIC ---
+            useEffect(() => {
+                let parts = [];
+                const separator = useSmartSeparator ? '[ ._-]+' : (category === 'media' ? '.' : ' ');
+
+                if (title.trim()) {
+                    let processedTitle = title.trim();
+                    processedTitle = processedTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+                    if (ignoreAccents) {
+                        const getGroup = (lower, upper) => caseInsensitive ? `[${lower}]` : `[${lower}${upper}]`;
+                        const replacements = [
+                            { char: 'a', group: getGroup('aàâä', 'AÀÂÄ') },
+                            { char: 'e', group: getGroup('eéèêë', 'EÉÈÊË') },
+                            { char: 'i', group: getGroup('iîï', 'IÎÏ') },
+                            { char: 'o', group: getGroup('oôö', 'OÔÖ') },
+                            { char: 'u', group: getGroup('uùûü', 'UÙÛÜ') },
+                            { char: 'c', group: getGroup('cç', 'CÇ') },
+                            { char: 'n', group: getGroup('nñ', 'NÑ') }
+                        ];
+                        replacements.forEach(({ char, group }) => {
+                            const regex = new RegExp(char, 'gi');
+                            processedTitle = processedTitle.replace(regex, group);
+                        });
+                    }
+
+                    const flexibleTitle = processedTitle.split(' ').join(separator);
+                    parts.push(flexibleTitle);
+                }
+
+                if (year.trim()) parts.push(year.trim());
+
+                if (season.trim()) {
+                    const rawNums = season.replace(/[^0-9]/g, '');
+                    if (rawNums) parts.push(`S0?${parseInt(rawNums, 10)}`);
+                    else parts.push(season);
+                }
+                if (episode.trim()) {
+                    const rawNums = episode.replace(/[^0-9]/g, '');
+                    if (rawNums) parts.push(`E0?${parseInt(rawNums, 10)}`);
+                    else parts.push(episode);
+                }
+
+                if (platforms.length > 0) parts.push(`(${platforms.join('|')})`);
+                if (architectures.length > 0) parts.push(`(${architectures.join('|')})`);
+                if (languages.length > 0) parts.push(`(${languages.join('|')})`);
+                if (softwareTypes.length > 0) parts.push(`(${softwareTypes.join('|')})`);
+                if (resolutions.length > 0) parts.push(`(${resolutions.join('|')})`);
+                if (sources.length > 0) parts.push(`(${sources.join('|')})`);
+                if (codecs.length > 0) parts.push(`(${codecs.join('|')})`);
+                if (groups.trim()) parts.push(groups.trim());
+
+                let corePattern = parts.join('.*');
+                
+                if (caseInsensitive) corePattern = `(?i:${corePattern})`;
+                if (strictStart) corePattern = `^${corePattern}`;
+
+                setGeneratedRegex(corePattern);
+
+            }, [title, season, episode, year, resolutions, sources, languages, codecs, groups, platforms, architectures, softwareTypes, useSmartSeparator, caseInsensitive, strictStart, ignoreAccents, category]);
+
+            // Test Logic
+            useEffect(() => {
+                if (!generatedRegex) return;
+                try {
+                    let cleanPattern = generatedRegex;
+                    let flags = 'g'; 
+                    let hasStart = false;
+                    if (cleanPattern.startsWith('^')) {
+                        hasStart = true;
+                        cleanPattern = cleanPattern.substring(1);
+                    }
+                    if (cleanPattern.startsWith('(?i:') && cleanPattern.endsWith(')')) {
+                        cleanPattern = cleanPattern.slice(4, -1);
+                        flags += 'i';
+                    }
+                    if (hasStart) cleanPattern = `^${cleanPattern}`;
+
+                    const regex = new RegExp(cleanPattern, flags);
+                    setIsMatch(regex.test(testString));
+                } catch (e) {
+                    setIsMatch(false);
+                }
+            }, [generatedRegex, testString]);
+
+            const copyToClipboard = () => {
+                const textArea = document.createElement("textarea");
+                textArea.value = generatedRegex;
+                textArea.style.position = "fixed";
+                textArea.style.left = "-9999px";
+                document.body.appendChild(textArea);
+                textArea.focus();
+                textArea.select();
+                try {
+                    if (document.execCommand('copy')) {
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2000);
+                    }
+                } catch (err) {
+                    console.error(err);
+                }
+                document.body.removeChild(textArea);
+            };
+
+            return (
+                <div className="min-h-screen p-4 md:p-8 flex justify-center">
+                    <div className="max-w-6xl w-full grid grid-cols-1 lg:grid-cols-12 gap-6">
+                        
+                        {/* HEADER */}
+                        <div className="lg:col-span-12 flex items-center justify-between mb-4">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center shadow-lg shadow-blue-500/20">
+                                    <i className="fas fa-robot text-white text-xl"></i>
+                                </div>
+                                <div>
+                                    <h1 className="text-2xl font-bold text-white tracking-tight">Autobrr <span className="text-blue-400">Regex Builder</span></h1>
+                                    <p className="text-slate-400 text-xs">Générateur de filtres pour YggTorrent & Trackers</p>
+                                </div>
+                            </div>
+                            <div className="flex gap-4">
+                                <button 
+                                    onClick={() => setShowKeyInput(!showKeyInput)}
+                                    className="text-slate-400 hover:text-white transition-colors"
+                                    title="Configurer Clé API Gemini"
+                                >
+                                    <i className={`fas fa-key text-xl ${apiKey ? 'text-green-500' : ''}`}></i>
+                                </button>
+                                <a href="#" className="text-slate-500 hover:text-white transition-colors"><i className="fab fa-github text-xl"></i></a>
+                            </div>
+                        </div>
+
+                        {/* API KEY INPUT */}
+                        {showKeyInput && (
+                            <div className="lg:col-span-12 glass-panel p-4 rounded-xl mb-4 animate-fade-in">
+                                <label className="block text-xs font-bold text-slate-300 mb-2">Clé API Gemini (Google AI Studio)</label>
+                                <div className="flex gap-2">
+                                    <input 
+                                        type="password" 
+                                        value={apiKey} 
+                                        onChange={(e) => saveApiKey(e.target.value)}
+                                        placeholder="Collez votre clé API ici (commence par AIza...)" 
+                                        className="flex-1 bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm"
+                                    />
+                                    <button onClick={() => setShowKeyInput(false)} className="bg-slate-700 px-4 py-2 rounded text-white text-xs">Fermer</button>
+                                </div>
+                                <p className="text-[10px] text-slate-500 mt-2">La clé est stockée uniquement dans votre navigateur.</p>
+                            </div>
+                        )}
+
+                        {/* AI ASSISTANT */}
+                        <div className="lg:col-span-12">
+                            <div className="bg-gradient-to-r from-blue-900/40 to-purple-900/40 border border-blue-500/30 rounded-xl p-6 relative overflow-hidden">
+                                <h2 className="text-sm font-bold text-white uppercase tracking-wider mb-2 flex items-center">
+                                    <i className="fas fa-magic mr-2 text-yellow-400"></i> Assistant IA Gemini
+                                </h2>
+                                <p className="text-xs text-slate-300 mb-4 max-w-2xl">
+                                    Collez un nom de release complet ou décrivez ce que vous cherchez (ex: "Je veux la saison 3 de The Boys en 4K HDR").
+                                </p>
+
+                                <div className="flex gap-2">
+                                    <input 
+                                        type="text" 
+                                        value={aiPrompt}
+                                        onChange={(e) => setAiPrompt(e.target.value)}
+                                        onKeyDown={(e) => e.key === 'Enter' && handleAiGenerate()}
+                                        placeholder="Collez une release ou décrivez votre besoin..." 
+                                        className="flex-1 bg-slate-950/60 border border-slate-700/60 rounded-lg px-4 py-3 text-sm text-white focus:outline-none focus:border-blue-500 placeholder-slate-500"
+                                    />
+                                    <button 
+                                        onClick={handleAiGenerate}
+                                        disabled={isAiLoading || !aiPrompt.trim()}
+                                        className="bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 text-white px-6 py-2 rounded-lg font-medium transition-all flex items-center min-w-[140px] justify-center"
+                                    >
+                                        {isAiLoading ? <i className="fas fa-spinner fa-spin mr-2"></i> : <i className="fas fa-wand-magic-sparkles mr-2"></i>}
+                                        {isAiLoading ? 'Analyse...' : 'Générer'}
+                                    </button>
+                                </div>
+                                {aiError && (
+                                    <p className="text-red-400 text-xs mt-2 flex items-center"><i className="fas fa-exclamation-circle mr-1"></i> {aiError}</p>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* LEFT COLUMN */}
+                        <div className="lg:col-span-7 space-y-6">
+                            
+                            {/* CATEGORY SWITCHER */}
+                            <div className="glass-panel p-1 rounded-lg flex">
+                                <button 
+                                    onClick={() => setCategory('media')}
+                                    className={`flex-1 py-2 text-xs font-bold uppercase tracking-wide rounded transition-all flex items-center justify-center ${
+                                        category === 'media' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-700'
+                                    }`}
+                                >
+                                    <i className="fas fa-film mr-2"></i> Films & Séries
+                                </button>
+                                <button 
+                                    onClick={() => setCategory('software')}
+                                    className={`flex-1 py-2 text-xs font-bold uppercase tracking-wide rounded transition-all flex items-center justify-center ${
+                                        category === 'software' ? 'bg-green-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-700'
+                                    }`}
+                                >
+                                    <i className="fas fa-desktop mr-2"></i> Logiciels & Autres
+                                </button>
+                            </div>
+
+                            {/* Main Info */}
+                            <div className="glass-panel rounded-xl p-6">
+                                <h2 className="text-sm font-bold text-slate-200 uppercase tracking-wider mb-4 border-b border-slate-700 pb-2 flex items-center">
+                                    <i className="fas fa-file-alt mr-2 text-blue-400"></i> Informations
+                                </h2>
+                                
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                    <div>
+                                        <label className="block text-xs font-medium text-slate-400 mb-1">{category === 'media' ? 'Titre (Film, Série)' : 'Nom (Logiciel, Jeu)'}</label>
+                                        <input 
+                                            type="text" 
+                                            value={title} 
+                                            onChange={(e) => setTitle(e.target.value)}
+                                            placeholder={category === 'media' ? "Ex: The Man From Colorado" : "Ex: Adobe Photoshop"}
+                                            className="w-full bg-slate-900/50 border border-slate-700 rounded px-3 py-2 text-white focus:outline-none focus:border-blue-500 transition-all placeholder-slate-600"
+                                        />
+                                        <p className="text-[10px] text-slate-500 mt-1 text-right">Espaces → {useSmartSeparator ? 'Smart Regex' : (category === 'media' ? 'Points (.)' : 'Espaces ( )')}</p>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-medium text-slate-400 mb-1">Année / Version</label>
+                                        <input 
+                                            type="text" 
+                                            value={year} 
+                                            onChange={(e) => setYear(e.target.value)}
+                                            placeholder="Ex: 2025 ou v26.0" 
+                                            className="w-full bg-slate-900/50 border border-slate-700 rounded px-3 py-2 text-white focus:outline-none focus:border-blue-500 transition-all placeholder-slate-600"
+                                        />
+                                    </div>
+                                </div>
+
+                                {category === 'media' && (
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="block text-xs font-medium text-slate-400 mb-1">Saison</label>
+                                            <div className="relative">
+                                                <span className="absolute left-3 top-2 text-slate-500 font-mono text-xs">S</span>
+                                                <input 
+                                                    type="text" 
+                                                    value={season} 
+                                                    onChange={(e) => setSeason(e.target.value)}
+                                                    placeholder="02" 
+                                                    className="w-full bg-slate-900/50 border border-slate-700 rounded pl-7 pr-3 py-2 text-white focus:outline-none focus:border-blue-500 transition-all placeholder-slate-600 font-mono"
+                                                />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-medium text-slate-400 mb-1">Épisode</label>
+                                            <div className="relative">
+                                                <span className="absolute left-3 top-2 text-slate-500 font-mono text-xs">E</span>
+                                                <input 
+                                                    type="text" 
+                                                    value={episode} 
+                                                    onChange={(e) => setEpisode(e.target.value)}
+                                                    placeholder="XX" 
+                                                    className="w-full bg-slate-900/50 border border-slate-700 rounded pl-7 pr-3 py-2 text-white focus:outline-none focus:border-blue-500 transition-all placeholder-slate-600 font-mono"
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Software Panel */}
+                            {category === 'software' && (
+                                <div className="glass-panel rounded-xl p-6">
+                                    <h2 className="text-sm font-bold text-slate-200 uppercase tracking-wider mb-4 border-b border-slate-700 pb-2 flex items-center">
+                                        <i className="fas fa-desktop mr-2 text-green-400"></i> Critères Logiciels
+                                    </h2>
+                                    <TagSelect title="Plateforme" options={platformOptions} selected={platforms} onChange={setPlatforms} />
+                                    <TagSelect title="Architecture" options={archOptions} selected={architectures} onChange={setArchitectures} />
+                                    <TagSelect title="Type / Format" options={swTypeOptions} selected={softwareTypes} onChange={setSoftwareTypes} />
+                                </div>
+                            )}
+
+                            {/* Tech Panel */}
+                            <div className="glass-panel rounded-xl p-6">
+                                <h2 className="text-sm font-bold text-slate-200 uppercase tracking-wider mb-4 border-b border-slate-700 pb-2 flex items-center">
+                                    <i className="fas fa-sliders-h mr-2 text-purple-400"></i> Technique
+                                </h2>
+                                <TagSelect title="Langue" options={langOptions} selected={languages} onChange={setLanguages} />
+                                <TagSelect title="Résolution" options={resOptions} selected={resolutions} onChange={setResolutions} />
+                                <TagSelect title="Source" options={sourceOptions} selected={sources} onChange={setSources} />
+                                <TagSelect title="Codec" options={codecOptions} selected={codecs} onChange={setCodecs} />
+                                <div className="mt-4">
+                                    <label className="block text-xs font-medium text-slate-400 mb-1">Groupe / Team</label>
+                                    <input 
+                                        type="text" 
+                                        value={groups} 
+                                        onChange={(e) => setGroups(e.target.value)}
+                                        placeholder="Ex: THESYNDICATE" 
+                                        className="w-full bg-slate-900/50 border border-slate-700 rounded px-3 py-2 text-white focus:outline-none focus:border-blue-500 font-mono text-sm placeholder-slate-600"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Settings */}
+                            <div className="glass-panel rounded-xl p-4 flex flex-wrap gap-6">
+                                <Checkbox label="Case Insensitive (?i:...)" checked={caseInsensitive} onChange={() => setCaseInsensitive(!caseInsensitive)} />
+                                <Checkbox label="Séparateur intelligent" checked={useSmartSeparator} onChange={() => setUseSmartSeparator(!useSmartSeparator)} />
+                                <Checkbox label="Tolérance Accents" checked={ignoreAccents} onChange={() => setIgnoreAccents(!ignoreAccents)} />
+                                <Checkbox label="Début strict (^)" checked={strictStart} onChange={() => setStrictStart(!strictStart)} />
+                            </div>
+                        </div>
+
+                        {/* RIGHT COLUMN */}
+                        <div className="lg:col-span-5 space-y-6">
+                            
+                            {/* Regex Output */}
+                            <div className="sticky top-6 space-y-6">
+                                <div className="glass-panel rounded-xl p-6 border-blue-500/30">
+                                    <div className="flex justify-between items-center mb-4">
+                                        <h2 className="text-sm font-bold text-blue-400 uppercase tracking-wider flex items-center">
+                                            <i className="fas fa-code mr-2"></i> Regex Générée
+                                        </h2>
+                                        <span className="text-xs text-slate-500 bg-slate-800 px-2 py-1 rounded border border-slate-700">RE2 / Go</span>
+                                    </div>
+                                    
+                                    <div className="relative group">
+                                        <textarea 
+                                            readOnly
+                                            value={generatedRegex || "(Commencez à remplir les champs...)"}
+                                            className="w-full h-32 bg-slate-950 rounded-lg p-4 font-mono text-sm text-green-400 border border-slate-800 focus:outline-none resize-none"
+                                        />
+                                        <button 
+                                            onClick={copyToClipboard}
+                                            className="absolute top-2 right-2 bg-slate-800 hover:bg-blue-600 text-white text-xs px-3 py-2 rounded transition-all border border-slate-700 hover:border-blue-500 flex items-center"
+                                        >
+                                            {copied ? <i className="fas fa-check mr-2"></i> : <i className="fas fa-copy mr-2"></i>}
+                                            {copied ? 'Copié !' : 'Copier'}
+                                        </button>
+                                    </div>
+                                    <p className="mt-3 text-xs text-slate-500 flex items-start">
+                                        <i className="fas fa-info-circle mr-2 mt-0.5 flex-shrink-0"></i> 
+                                        <span>Copiez ceci dans le champ <strong>"Match releases"</strong> de votre filtre Autobrr.</span>
+                                    </p>
+                                </div>
+
+                                {/* Test Area */}
+                                <div className="glass-panel rounded-xl p-6">
+                                    <h2 className="text-sm font-bold text-slate-200 uppercase tracking-wider mb-4 flex items-center">
+                                        <i className="fas fa-flask mr-2 text-green-400"></i> Testeur
+                                    </h2>
+                                    <p className="text-xs text-slate-400 mb-2">Collez un titre YggTorrent ici pour vérifier :</p>
+                                    
+                                    <textarea 
+                                        value={testString}
+                                        onChange={(e) => setTestString(e.target.value)}
+                                        className={`w-full h-24 rounded-lg p-3 font-mono text-xs border focus:outline-none transition-all ${
+                                            isMatch 
+                                            ? 'bg-green-900/20 border-green-500/50 text-green-100' 
+                                            : 'bg-red-900/10 border-red-500/30 text-red-100'
+                                        }`} 
+                                    />
+
+                                    <div className={`mt-4 flex items-center justify-center p-3 rounded-lg font-bold transition-all ${
+                                        isMatch ? 'bg-green-500 text-white' : 'bg-slate-800 text-slate-500'
+                                    }`}>
+                                        {isMatch ? (
+                                            <>
+                                                <i className="fas fa-check-circle mr-2"></i> MATCH VALIDÉ
+                                            </>
+                                        ) : (
+                                            <>
+                                                <i className="fas fa-times-circle mr-2"></i> AUCUNE CORRESPONDANCE
+                                            </>
+                                        )}
+                                    </div>
+                                    {!isMatch && generatedRegex && (
+                                        <p className="mt-2 text-center text-xs text-red-400 flex justify-center items-center">
+                                            <i className="fas fa-exclamation-circle mr-1"></i> Vérifiez l'ordre des critères ou l'orthographe.
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
